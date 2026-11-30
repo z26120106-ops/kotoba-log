@@ -271,7 +271,8 @@ function unlockPageAfterModal(){
 function openModal(){
  editingId=null;photoData=null;
  $('modalTitle').textContent='记录知识点';$('saveButton').textContent='保存记录';$('editMeta').hidden=true;$('masteredButton').hidden=true;
- $('category').value='单词';syncCategoryButtons();$('term').value='';$('meaning').value='';$('photo').value='';
+ const defaultCategory=libraryFilter==='语法'?'语法':'单词';
+ $('category').value=defaultCategory;syncCategoryButtons();$('term').value='';$('meaning').value='';$('photo').value='';
  $('photoPreview').removeAttribute('src');$('photoPreview').hidden=true;$('photoActions').hidden=true;
  $('ocrPanel').classList.remove('show');$('ocrText').value='';$('ocrStatus').textContent='';
  lockPageForModal();$('modalWrap').classList.add('show');$('term').focus();updateSuggestions();updateDuplicate();
