@@ -14,7 +14,7 @@
 :root{--bg:#f5f5f3;--card:#fff;--ink:#151515;--muted:#888;--line:#e9e9e6;--soft:#f0f0ee;--accent:#111}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
 button,input,textarea,select{font:inherit}button{cursor:pointer}
-.app{max-width:540px;margin:auto;min-height:100dvh;padding:env(safe-area-inset-top) 18px calc(94px + env(safe-area-inset-bottom))}
+.app{max-width:540px;margin:auto;min-height:100dvh;padding:env(safe-area-inset-top) 18px calc(104px + env(safe-area-inset-bottom))}
 header{display:flex;justify-content:space-between;align-items:center;padding:24px 2px 20px}
 .brand{font-size:13px;letter-spacing:2.8px;font-weight:800}.date{font-size:11px;color:var(--muted);letter-spacing:1px}
 h1{font-size:31px;letter-spacing:-1.2px;margin:8px 0 4px}.sub{color:var(--muted);font-size:13px}
@@ -32,7 +32,7 @@ h1{font-size:31px;letter-spacing:-1.2px;margin:8px 0 4px}.sub{color:var(--muted)
 .primary{border:0;background:#111;color:#fff;padding:14px 17px;border-radius:13px;font-weight:650}.secondary{border:1px solid var(--line);background:#fff;color:#111;padding:12px 15px;border-radius:12px}
 .fab{display:none;position:fixed;bottom:calc(83px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border:0;border-radius:30px;background:#111;color:#fff;padding:14px 22px;box-shadow:0 8px 25px #0002;font-size:13px;font-weight:700;z-index:5}
 body[data-page="library"] .fab{display:block}
-.nav{position:fixed;bottom:0;left:0;right:0;background:#ffffffed;backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:10px 10px calc(10px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:0;z-index:4}.nav button{border:0;background:none;color:#999;flex:1;max-width:130px;font-size:10px;padding:5px}.nav button span{display:block;font-size:19px;margin-bottom:4px}.nav button.active{color:#111;font-weight:700}
+.nav{position:fixed!important;top:auto!important;bottom:0!important;left:0!important;right:0!important;transform:translate3d(0,0,0);-webkit-transform:translate3d(0,0,0);will-change:transform;background:rgba(255,255,255,.97);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:10px 10px calc(10px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:0;z-index:9999;isolation:isolate}.nav button{border:0;background:none;color:#999;flex:1;max-width:130px;font-size:10px;padding:5px}.nav button span{display:block;font-size:19px;margin-bottom:4px}.nav button.active{color:#111;font-weight:700}
 .page{display:none}.page.active{display:block}.empty{text-align:center;padding:38px 18px;color:#999;font-size:13px}.empty b{display:block;color:#333;font-size:15px;margin-bottom:8px}
 .danger{width:100%;border:1px solid #d8b8b8;background:#fff7f7;color:#a33;border-radius:13px;padding:13px;font:inherit;font-weight:600;margin-top:10px}.danger:active{background:#f8eaea}
 .modal-wrap{display:none;position:fixed;inset:0;background:#0007;z-index:10;align-items:flex-end;justify-content:center}.modal-wrap.show{display:flex}.modal{background:#f8f8f6;width:100%;max-width:540px;border-radius:24px 24px 0 0;padding:22px 20px calc(24px + env(safe-area-inset-bottom));max-height:90dvh;overflow:auto}.modal-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.modal h2{font-size:19px;margin:0}.close{border:0;background:#e9e9e7;border-radius:50%;width:32px;height:32px;font-size:18px}
@@ -165,7 +165,10 @@ label{display:block;font-size:12px;color:#666;margin:14px 0 7px}.field{width:100
 const SUPABASE_URL='https://xbggyvreyunoqqhtyxhr.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_aUkoQZllhgXjPrEcmQeL5Q_S2cjRs4b';
 const cloudClient=window.supabase?.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
-let cloudUser=null,cloudSyncTimer=null,cloudBusy=false;
+let cloudUser=null,cloudSyncTimer=null,cloudBusy=false,cloudSyncAgain=false,cloudInitialized=false;
+const DELETED_KEY='kotoba-log-deleted-v1';
+let deletedIds=new Set();
+try{deletedIds=new Set(JSON.parse(localStorage.getItem(DELETED_KEY)||'[]').map(String))}catch(e){deletedIds=new Set()}
 const cloudStatus=(message)=>{const el=document.getElementById('cloudStatus');if(el)el.textContent=message};
 const KEY='kotoba-log-v1';
 let items=[];try{items=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){items=[]}
@@ -354,6 +357,8 @@ function showDetail(id){
 function deleteItem(){
  const x=items.find(y=>y.id===editingId);if(!x)return;
  if(!confirm(`确定删除「${x.term}」吗？删除后无法恢复。建议先导出备份。`))return;
+ deletedIds.add(String(editingId));
+ localStorage.setItem(DELETED_KEY,JSON.stringify([...deletedIds]));
  items=items.filter(y=>y.id!==editingId);
  persist();closeModal();render();editingId=null;photoData=null;
  toast('知识点已删除');
@@ -396,26 +401,41 @@ function mergeCloudItems(localItems,remoteItems){
  return merged;
 }
 async function syncCloud(firstConnect=false){
- if(!cloudClient||!cloudUser||cloudBusy)return;
+ if(!cloudClient||!cloudUser)return;
+ if(cloudBusy){cloudSyncAgain=true;return}
  cloudBusy=true;cloudStatus('正在同步云端备份…');
  try{
-  const {data:remote,error}=await cloudClient.from('kotoba_backups').select('data,updated_at').eq('user_id',cloudUser.id).maybeSingle();
-  if(error)throw error;
-  if(remote&&Array.isArray(remote.data)){
-   items=mergeCloudItems(items,remote.data);
-   localStorage.setItem(KEY,JSON.stringify(items));render();
+  // 只在本次账号登录后的首次同步时合并云端快照。
+  // 后续同步只上传本机当前数据，绝不再把旧云端快照合并回来。
+  if(!cloudInitialized){
+   const {data:remote,error}=await cloudClient.from('kotoba_backups').select('data,updated_at').eq('user_id',cloudUser.id).maybeSingle();
+   if(error)throw error;
+   if(remote&&Array.isArray(remote.data)){
+    const safeRemote=remote.data.filter(x=>!deletedIds.has(String(x.id)));
+    items=mergeCloudItems(items,safeRemote);
+    localStorage.setItem(KEY,JSON.stringify(items));render();
+   }
+   cloudInitialized=true;
   }
-  const payload={user_id:cloudUser.id,data:items,updated_at:new Date().toISOString()};
+  // 只清除本次确实写入云端的删除标记；同步过程中新增的删除会留待下一轮。
+  const deletedSnapshot=new Set(deletedIds);
+  const payload={user_id:cloudUser.id,data:[...items],updated_at:new Date().toISOString()};
   const {error:saveError}=await cloudClient.from('kotoba_backups').upsert(payload,{onConflict:'user_id'});
   if(saveError)throw saveError;
+  for(const id of deletedSnapshot)deletedIds.delete(id);
+  localStorage.setItem(DELETED_KEY,JSON.stringify([...deletedIds]));
   cloudStatus('云端备份已同步 · '+new Date().toLocaleString());
  }catch(err){cloudStatus('同步失败：'+(err.message||'请检查网络和数据库设置'));}
- finally{cloudBusy=false}
+ finally{
+  cloudBusy=false;
+  if(cloudSyncAgain){cloudSyncAgain=false;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>syncCloud(false),100)}
+ }
 }
 async function refreshCloudAuth(){
  if(!cloudClient){cloudStatus('云端组件加载失败，请刷新页面后重试。');return}
  const {data:{session},error}=await cloudClient.auth.getSession();
  if(error){cloudStatus('读取登录状态失败：'+error.message);return}
+ if(cloudUser?.id!==session?.user?.id)cloudInitialized=false;
  cloudUser=session?.user||null;
  $('cloudSignOut').hidden=!cloudUser;
  $('cloudSignIn').hidden=!!cloudUser;$('cloudSignUp').hidden=!!cloudUser;
@@ -444,7 +464,7 @@ $('cloudSignOut').addEventListener('click',async()=>{
  const {error}=await cloudClient.auth.signOut();if(error){cloudStatus('退出失败：'+error.message);return}
  cloudUser=null;$('cloudSignOut').hidden=true;$('cloudSignIn').hidden=false;$('cloudSignUp').hidden=false;$('cloudEmail').disabled=false;$('cloudPassword').disabled=false;cloudStatus('已退出登录。本机数据仍保留。');
 });
-if(cloudClient){cloudClient.auth.onAuthStateChange((_event,session)=>{cloudUser=session?.user||null;$('cloudSignOut').hidden=!cloudUser;$('cloudSignIn').hidden=!!cloudUser;$('cloudSignUp').hidden=!!cloudUser;$('cloudEmail').disabled=!!cloudUser;$('cloudPassword').disabled=!!cloudUser;if(cloudUser)setTimeout(()=>syncCloud(true),0)});refreshCloudAuth()}
+if(cloudClient){cloudClient.auth.onAuthStateChange((_event,session)=>{if(cloudUser?.id!==session?.user?.id)cloudInitialized=false;cloudUser=session?.user||null;$('cloudSignOut').hidden=!cloudUser;$('cloudSignIn').hidden=!!cloudUser;$('cloudSignUp').hidden=!!cloudUser;$('cloudEmail').disabled=!!cloudUser;$('cloudPassword').disabled=!!cloudUser;if(cloudUser)setTimeout(()=>syncCloud(true),0)});refreshCloudAuth()}
 
 $('today').textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'}).toUpperCase();
 render();
