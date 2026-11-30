@@ -375,14 +375,22 @@ function mergeCloudItems(localItems,remoteItems){
   let idx=merged.findIndex(x=>x.id===local.id);if(idx<0)idx=merged.findIndex(x=>norm(x.term)===norm(local.term)&&(x.category||'其他')===(local.category||'其他'));
   if(idx<0){merged.push({...local});continue}
   const remote=merged[idx];
-  const histories=[...(Array.isArray(remote.history)?remote.history:[]),...(Array.isArray(local.history)?local.history:[])];
-  const seen=new Set();
-  const unique=histories.filter(h=>{const k=String(h.date||'')+'|'+String(h.meaning||'');if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>(a.date||0)-(b.date||0));
-  const localNewer=(local.updated||0)>(remote.updated||0);
+  // 编辑不会改变“最近遇到”时间；同步时应比较编辑时间，避免旧云端内容覆盖刚保存的修改。
+  const localVersion=local.editedAt||local.updated||0;
+  const remoteVersion=remote.editedAt||remote.updated||0;
+  const localNewer=localVersion>remoteVersion;
+  // 同一条历史记录修改说明时日期不变，按日期去重并保留较新版本，防止累计次数被误增。
+  const historyByDate=new Map();
+  const historySources=localNewer
+   ? [...(Array.isArray(remote.history)?remote.history:[]),...(Array.isArray(local.history)?local.history:[])]
+   : [...(Array.isArray(local.history)?local.history:[]),...(Array.isArray(remote.history)?remote.history:[])];
+  for(const h of historySources)historyByDate.set(String(h.date||''),h);
+  const unique=[...historyByDate.values()].sort((a,b)=>(a.date||0)-(b.date||0));
   merged[idx]={...remote,...(localNewer?local:{}),id:remote.id||local.id,history:unique,
    count:Math.max(remote.count||1,local.count||1,unique.length),
    created:Math.min(remote.created||Date.now(),local.created||Date.now()),
    updated:Math.max(remote.updated||0,local.updated||0),
+   editedAt:Math.max(remote.editedAt||0,local.editedAt||0),
    photo:(localNewer?local.photo:remote.photo)||local.photo||remote.photo||null};
  }
  return merged;
